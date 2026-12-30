@@ -1,0 +1,755 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Fantastic — Meet & Video Match</title>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <style>
+    :root {
+      --bg: #0f0914;
+      --card: #1b1124;
+      --border: #331e45;
+      --primary: #ff2e7e;
+      --primary-hover: #e0216b;
+      --text: #f8f5fc;
+      --muted: #b09ec4;
+      --success: #10b981;
+      --mpesa: #43b02a;
+    }
+    * { box-sizing: border-box; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+    body { margin: 0; background: var(--bg); color: var(--text); min-height: 100vh; display: flex; justify-content: center; padding: 16px; }
+    .container { width: 100%; max-width: 480px; }
+    .card { background: var(--card); border: 1px solid var(--border); border-radius: 16px; padding: 24px; margin-bottom: 16px; box-shadow: 0 10px 30px rgba(0,0,0,0.4); }
+    h1, h2, h3 { margin-top: 0; }
+    .header-row { display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; }
+    .badge { background: rgba(16, 185, 129, 0.15); color: var(--success); border: 1px solid rgba(16, 185, 129, 0.4); padding: 4px 10px; border-radius: 999px; font-size: 12px; font-weight: 600; }
+    .badge-vip { background: rgba(67, 176, 42, 0.2); color: #6ee7b7; border: 1px solid var(--mpesa); }
+    label { display: block; font-size: 13px; color: var(--muted); margin-bottom: 6px; margin-top: 12px; }
+    input, select, textarea { width: 100%; padding: 12px; border-radius: 10px; border: 1px solid var(--border); background: #130b1a; color: var(--text); font-size: 15px; outline: none; }
+    input:focus, select:focus, textarea:focus { border-color: var(--primary); }
+    button { width: 100%; padding: 14px; border-radius: 12px; border: none; font-size: 16px; font-weight: 700; cursor: pointer; margin-top: 16px; transition: 0.2s; }
+    .btn-primary { background: var(--primary); color: #fff; }
+    .btn-primary:hover { background: var(--primary-hover); }
+    .btn-mpesa { background: var(--mpesa); color: #fff; }
+    .btn-mpesa:hover { background: #379622; }
+    .btn-guest { background: linear-gradient(135deg, #ff2e7e, #9333ea); color: #fff; }
+    .btn-secondary { background: transparent; border: 1px solid var(--border); color: var(--muted); margin-top: 10px; font-size: 14px; padding: 10px; }
+    .btn-danger { background: #dc2626; color: #fff; }
+    .tabs { display: flex; gap: 8px; margin-bottom: 16px; }
+    .tab { flex: 1; padding: 10px; background: #130b1a; border: 1px solid var(--border); color: var(--muted); border-radius: 10px; cursor: pointer; text-align: center; font-weight: 600; margin-top: 0; }
+    .tab.active { background: var(--primary); color: #fff; border-color: var(--primary); }
+    .hidden { display: none !important; }
+    .match-card { background: #140c1c; border: 1px solid var(--border); border-radius: 14px; padding: 16px; margin-bottom: 12px; }
+    .match-card h3 { margin: 0 0 4px 0; font-size: 18px; }
+    .match-meta { color: var(--muted); font-size: 13px; margin-bottom: 8px; }
+    .match-bio { font-size: 14px; line-height: 1.4; margin-bottom: 12px; color: #e2d8ed; }
+    .alert { padding: 12px; border-radius: 10px; margin-bottom: 12px; font-size: 14px; }
+    .alert-error { background: rgba(220, 38, 38, 0.15); border: 1px solid #dc2626; color: #fca5a5; }
+    .alert-success { background: rgba(16, 185, 129, 0.15); border: 1px solid #10b981; color: #6ee7b7; }
+    .video-stage { position: relative; width: 100%; height: 380px; background: #000; border-radius: 14px; overflow: hidden; margin-bottom: 12px; border: 1px solid var(--border); }
+    #remote-video { width: 100%; height: 100%; object-fit: cover; }
+    #local-video { position: absolute; bottom: 12px; right: 12px; width: 110px; height: 150px; object-fit: cover; border-radius: 10px; border: 2px solid var(--primary); background: #1b1124; }
+    .call-controls { display: flex; gap: 10px; }
+    .call-controls button { margin-top: 0; }
+    .modal-overlay { position: fixed; inset: 0; background: rgba(0,0,0,0.85); display: flex; align-items: center; justify-content: center; padding: 16px; z-index: 999; }
+    .modal-box { background: var(--card); border: 2px solid var(--primary); border-radius: 18px; padding: 24px; max-width: 400px; width: 100%; text-align: center; }
+    .divider { text-align: center; color: var(--muted); font-size: 13px; margin: 16px 0 8px; }
+  </style>
+</head>
+<body>
+<div class="container">
+
+  <div id="incoming-modal" class="modal-overlay hidden">
+    <div class="modal-box">
+      <h2 id="caller-title">Incoming Video Call...</h2>
+      <p style="color: var(--muted);">Someone wants to match and video chat with you!</p>
+      <button class="btn-primary" onclick="acceptIncomingCall()">Accept Call</button>
+      <button class="btn-danger" onclick="declineIncomingCall()">Decline</button>
+    </div>
+  </div>
+
+  <div id="mpesa-modal" class="modal-overlay hidden">
+    <div class="modal-box" style="border-color: var(--mpesa);">
+      <h2>Unlock Video Match</h2>
+      <p id="mpesa-target-text" style="color: var(--muted); font-size: 14px;">Complete M-Pesa STK Push payment to connect live video.</p>
+      <div id="mpesa-status"></div>
+      <label style="text-align:left;">M-Pesa Phone Number</label>
+      <input type="tel" id="mpesa-pay-phone" placeholder="0712345678" />
+      <button id="mpesa-pay-btn" class="btn-mpesa" onclick="triggerMpesaStkPush()">Pay KES 99 with M-Pesa</button>
+      <button id="mpesa-confirm-btn" class="btn-primary hidden" onclick="confirmMpesaAndCall()">I Have Entered PIN — Start Video Call</button>
+      <button class="btn-secondary" onclick="closeMpesaModal()">Cancel</button>
+    </div>
+  </div>
+
+  <div id="auth-screen" class="card">
+    <h1>Fantastic</h1>
+    <p style="color: var(--muted); font-size: 14px;">Instant video matching across Kenya.</p>
+    <div id="auth-alert"></div>
+
+    <button id="guest-btn" class="btn-guest" onclick="continueAsGuest()">Continue as Guest (Instant Match)</button>
+
+    <div class="divider">— or sign in with email —</div>
+
+    <div class="tabs">
+      <button id="tab-login" class="tab active" onclick="switchAuthTab('login')">Log In</button>
+      <button id="tab-signup" class="tab" onclick="switchAuthTab('signup')">Sign Up</button>
+    </div>
+    <label>Email Address</label>
+    <input type="email" id="auth-email" placeholder="you@example.com" />
+    <label>Password</label>
+    <input type="password" id="auth-password" placeholder="••••••••" />
+    <button id="auth-submit-btn" class="btn-primary" onclick="handleAuth()">Log In</button>
+  </div>
+
+  <div id="profile-screen" class="card hidden">
+    <div class="header-row">
+      <h2 style="margin:0;">Your Profile</h2>
+      <span class="badge">Active</span>
+    </div>
+    <div id="profile-alert"></div>
+    <label>Display Name</label>
+    <input type="text" id="prof-name" placeholder="e.g. Brio" />
+    <label>Age</label>
+    <input type="number" id="prof-age" placeholder="e.g. 26" min="18" max="99" />
+    <label>Gender</label>
+    <select id="prof-gender">
+      <option value="Male">Male</option>
+      <option value="Female">Female</option>
+    </select>
+    <label>M-Pesa Phone Number</label>
+    <input type="tel" id="prof-phone" placeholder="07XXXXXXXX" />
+    <label>City / Location</label>
+    <input type="text" id="prof-city" placeholder="e.g. Mombasa" />
+    <label>Short Bio</label>
+    <textarea id="prof-bio" rows="2" placeholder="Say hello..."></textarea>
+
+    <button id="tap-to-match-btn" class="btn-primary" onclick="saveAndMatch()">Tap to Match</button>
+    <button class="btn-secondary" onclick="skipToMatches()">Browse Matches First</button>
+    <button class="btn-secondary" onclick="handleLogout()">Log Out</button>
+  </div>
+
+  <div id="matching-screen" class="card hidden">
+    <div class="header-row">
+      <h2 style="margin:0;">Discover Matches</h2>
+      <span id="status-badge" class="badge">Live</span>
+    </div>
+    <p style="color: var(--muted); font-size: 13px; margin-bottom: 10px;">Tap connect on someone nearby to start a live video call.</p>
+    <input type="text" id="city-filter" placeholder="Filter by city (e.g. Mombasa, Nairobi)..." oninput="filterMatches()" style="margin-bottom: 12px;" />
+    <div id="match-alert"></div>
+    <div id="matches-list">Loading members...</div>
+    <button id="load-more-btn" class="btn-secondary hidden" onclick="loadMoreMatches()">Load More Members</button>
+    <button class="btn-secondary" onclick="showScreen('profile-screen')">Edit My Profile</button>
+    <button class="btn-secondary" onclick="handleLogout()">Log Out</button>
+  </div>
+
+  <div id="video-screen" class="card hidden">
+    <div class="header-row">
+      <h2 id="call-partner-name" style="margin:0;">Video Match</h2>
+      <span id="call-timer" class="badge">00:00</span>
+    </div>
+    <p id="call-status-text" style="color: var(--muted); font-size: 13px;">Connecting camera & audio...</p>
+    <div class="video-stage">
+      <video id="remote-video" autoplay playsinline></video>
+      <video id="local-video" autoplay muted playsinline></video>
+    </div>
+    <div class="call-controls">
+      <button id="mute-btn" class="btn-secondary" onclick="toggleMute()">Mute</button>
+      <button id="cam-btn" class="btn-secondary" onclick="toggleCamera()">Cam Off</button>
+      <button class="btn-danger" onclick="endCall(true)">End Call</button>
+    </div>
+  </div>
+
+</div>
+
+<script>
+  const SUPABASE_URL = 'https://gcofubapcphnqnxvnpwf.supabase.co';
+  const SUPABASE_KEY = 'sb_publishable_8pUXw2bhq65eH7jvDEmweA_jFU-6Yl0';
+  const VIDEO_MATCH_AMOUNT = 99;
+  const supabaseClient = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
+
+  let authMode = 'login';
+  let currentUser = null;
+  let myProfile = null;
+  let allLoadedProfiles = [];
+  let pageOffset = 0;
+  const PAGE_SIZE = 25;
+
+  let isVipUnlocked = false;
+  let pendingCallTarget = null;
+  let privateInboxChannel = null;
+  let activeCallChannel = null;
+  let peerConnection = null;
+  let localStream = null;
+  let activePartnerId = null;
+  let incomingCallData = null;
+  let timerInterval = null;
+  let secondsElapsed = 0;
+  let isMuted = false;
+  let isCamOff = false;
+
+  const rtcConfig = {
+    iceServers: [
+      { urls: 'stun:stun.l.google.com:19302' },
+      { urls: 'stun:stun1.l.google.com:19302' },
+      {
+        urls: 'turn:openrelay.metered.ca:80',
+        username: 'openrelayproject',
+        credential: 'openrelayproject'
+      },
+      {
+        urls: 'turn:openrelay.metered.ca:443?transport=tcp',
+        username: 'openrelayproject',
+        credential: 'openrelayproject'
+      }
+    ]
+  };
+
+  function showScreen(id) {
+    ['auth-screen', 'profile-screen', 'matching-screen', 'video-screen'].forEach(s => {
+      document.getElementById(s).classList.add('hidden');
+    });
+    document.getElementById(id).classList.remove('hidden');
+  }
+
+  function showAlert(containerId, msg, type = 'error') {
+    const el = document.getElementById(containerId);
+    el.innerHTML = msg ? `<div class="alert alert-${type}">${msg}</div>` : '';
+  }
+
+  function switchAuthTab(mode) {
+    authMode = mode;
+    document.getElementById('tab-login').classList.toggle('active', mode === 'login');
+    document.getElementById('tab-signup').classList.toggle('active', mode === 'signup');
+    document.getElementById('auth-submit-btn').textContent = mode === 'login' ? 'Log In' : 'Create Account';
+    showAlert('auth-alert', '');
+  }
+
+  async function continueAsGuest() {
+    const btn = document.getElementById('guest-btn');
+    btn.disabled = true;
+    btn.textContent = 'Entering as Guest...';
+    showAlert('auth-alert', '');
+
+    const { data, error } = await supabaseClient.auth.signInAnonymously();
+    btn.disabled = false;
+    btn.textContent = 'Continue as Guest (Instant Match)';
+
+    if (error) {
+      showAlert('auth-alert', error.message, 'error');
+      return;
+    }
+    currentUser = data.user;
+    myProfile = { id: currentUser.id, name: 'Guest Member' };
+    subscribePrivateInbox();
+    showScreen('matching-screen');
+    loadMatches(true);
+  }
+
+  async function handleAuth() {
+    const email = document.getElementById('auth-email').value.trim();
+    const password = document.getElementById('auth-password').value;
+    if (!email || !password) return showAlert('auth-alert', 'Enter email and password.');
+
+    const btn = document.getElementById('auth-submit-btn');
+    btn.disabled = true;
+    showAlert('auth-alert', '');
+
+    const res = authMode === 'login'
+      ? await supabaseClient.auth.signInWithPassword({ email, password })
+      : await supabaseClient.auth.signUp({ email, password });
+
+    btn.disabled = false;
+    if (res.error) return showAlert('auth-alert', res.error.message, 'error');
+
+    if (res.data?.user) {
+      currentUser = res.data.user;
+      await onUserAuthenticated();
+    }
+  }
+
+  async function onUserAuthenticated() {
+    subscribePrivateInbox();
+    if (currentUser.is_anonymous) {
+      myProfile = { id: currentUser.id, name: 'Guest Member' };
+      showScreen('matching-screen');
+      loadMatches(true);
+      return;
+    }
+
+    const { data } = await supabaseClient
+      .from('profiles')
+      .select('*')
+      .eq('id', currentUser.id)
+      .maybeSingle();
+
+    if (data) {
+      myProfile = data;
+      document.getElementById('prof-name').value = data.name || data.display_name || '';
+      document.getElementById('prof-age').value = data.age || '';
+      document.getElementById('prof-gender').value = data.gender || 'Male';
+      document.getElementById('prof-phone').value = data.phone || '';
+      document.getElementById('prof-city').value = data.city || data.location || '';
+      document.getElementById('prof-bio').value = data.bio || '';
+    }
+    showScreen('profile-screen');
+  }
+
+  function skipToMatches() {
+    showScreen('matching-screen');
+    loadMatches(true);
+  }
+
+  async function saveAndMatch() {
+    const nameVal = document.getElementById('prof-name').value.trim();
+    const ageVal = parseInt(document.getElementById('prof-age').value, 10) || null;
+    const genderVal = document.getElementById('prof-gender').value;
+    const phoneVal = document.getElementById('prof-phone').value.trim();
+    const cityVal = document.getElementById('prof-city').value.trim();
+    const bioVal = document.getElementById('prof-bio').value.trim();
+
+    if (!nameVal) return showAlert('profile-alert', 'Please enter your display name.');
+
+    const btn = document.getElementById('tap-to-match-btn');
+    btn.disabled = true;
+    btn.textContent = 'Finding Matches...';
+
+    let payload = {
+      id: currentUser.id,
+      name: nameVal,
+      age: ageVal,
+      gender: genderVal,
+      phone: phoneVal,
+      city: cityVal,
+      bio: bioVal
+    };
+
+    let result = await supabaseClient.from('profiles').upsert(payload).select().maybeSingle();
+    if (result.error && result.error.message.includes('column')) {
+      delete payload.city;
+      result = await supabaseClient.from('profiles').upsert(payload).select().maybeSingle();
+    }
+
+    btn.disabled = false;
+    btn.textContent = 'Tap to Match';
+
+    if (result.error) return showAlert('profile-alert', result.error.message, 'error');
+
+    myProfile = result.data || payload;
+    showScreen('matching-screen');
+    loadMatches(true);
+  }
+
+  async function loadMatches(reset = false) {
+    if (reset) {
+      pageOffset = 0;
+      allLoadedProfiles = [];
+    }
+
+    const { data, error } = await supabaseClient
+      .from('profiles')
+      .select('*')
+      .neq('id', currentUser.id)
+      .range(pageOffset, pageOffset + PAGE_SIZE - 1);
+
+    if (error) {
+      document.getElementById('matches-list').innerHTML = `<div class="alert alert-error">${error.message}</div>`;
+      return;
+    }
+
+    allLoadedProfiles = allLoadedProfiles.concat(data || []);
+    pageOffset += (data || []).length;
+
+    const loadMoreBtn = document.getElementById('load-more-btn');
+    if ((data || []).length === PAGE_SIZE) {
+      loadMoreBtn.classList.remove('hidden');
+    } else {
+      loadMoreBtn.classList.add('hidden');
+    }
+
+    renderMatches(allLoadedProfiles);
+  }
+
+  function loadMoreMatches() {
+    loadMatches(false);
+  }
+
+  function filterMatches() {
+    const q = document.getElementById('city-filter').value.trim().toLowerCase();
+    if (!q) return renderMatches(allLoadedProfiles);
+    const filtered = allLoadedProfiles.filter(p => {
+      const loc = (p.city || p.location || '').toLowerCase();
+      const nm = (p.name || p.display_name || '').toLowerCase();
+      return loc.includes(q) || nm.includes(q);
+    });
+    renderMatches(filtered);
+  }
+
+  function renderMatches(list) {
+    const container = document.getElementById('matches-list');
+    if (!list.length) {
+      container.innerHTML = `<p style="color:var(--muted);">No other members found yet.</p>`;
+      return;
+    }
+    container.innerHTML = list.map(person => {
+      const pName = person.name || person.display_name || 'Member';
+      const pCity = person.city || person.location || 'Kenya';
+      const pAge = person.age ? ` (${person.age})` : '';
+      return `
+        <div class="match-card">
+          <h3>${escapeHtml(pName)}${escapeHtml(pAge)}</h3>
+          <div class="match-meta">${escapeHtml(person.gender || '')} • ${escapeHtml(pCity)}</div>
+          <div class="match-bio">${escapeHtml(person.bio || 'Ready to connect')}</div>
+          <button class="btn-primary" style="margin-top:0;" onclick="handleConnectClick('${person.id}', '${escapeAttr(pName)}')">
+            Tap to Match & Video Call
+          </button>
+        </div>
+      `;
+    }).join('');
+  }
+
+  function handleConnectClick(targetId, targetName) {
+    if (isVipUnlocked) {
+      startOutgoingCall(targetId, targetName);
+      return;
+    }
+    pendingCallTarget = { id: targetId, name: targetName };
+    document.getElementById('mpesa-target-text').textContent =
+      `Enter your M-Pesa phone number to pay KES ${VIDEO_MATCH_AMOUNT} and video call ${targetName}.`;
+    document.getElementById('mpesa-pay-phone').value = (myProfile && myProfile.phone) ? myProfile.phone : '';
+    document.getElementById('mpesa-status').innerHTML = '';
+    document.getElementById('mpesa-confirm-btn').classList.add('hidden');
+    document.getElementById('mpesa-modal').classList.remove('hidden');
+  }
+
+  function closeMpesaModal() {
+    document.getElementById('mpesa-modal').classList.add('hidden');
+    pendingCallTarget = null;
+  }
+
+  function formatKenyanPhone(raw) {
+    let digits = '';
+    for (let i = 0; i < raw.length; i++) {
+      const ch = raw[i];
+      if (ch >= '0' && ch <= '9') digits += ch;
+    }
+    if (digits.startsWith('0')) digits = '254' + digits.slice(1);
+    if (digits.startsWith('7') || digits.startsWith('1')) digits = '254' + digits;
+    return digits;
+  }
+
+  async function triggerMpesaStkPush() {
+    const rawPhone = document.getElementById('mpesa-pay-phone').value.trim();
+    const formattedPhone = formatKenyanPhone(rawPhone);
+    if (formattedPhone.length !== 12 || !formattedPhone.startsWith('254')) {
+      showAlert('mpesa-status', 'Enter a valid Kenyan M-Pesa number (e.g. 0712345678).', 'error');
+      return;
+    }
+
+    const btn = document.getElementById('mpesa-pay-btn');
+    btn.disabled = true;
+    btn.textContent = 'Sending M-Pesa Prompt...';
+    showAlert('mpesa-status', '');
+
+    try {
+      const response = await fetch('/.netlify/functions/stk-push', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          phone: formattedPhone,
+          amount: VIDEO_MATCH_AMOUNT,
+          accountReference: 'FantasticMatch'
+        })
+      });
+
+      const rawText = await response.text();
+      let data = {};
+      try {
+        data = JSON.parse(rawText);
+      } catch (parseErr) {
+        if (response.status === 404) {
+          throw new Error('M-Pesa backend function (stk-push.js) is missing from Netlify deploy. Deploy the folder containing netlify/functions/stk-push.js.');
+        }
+        throw new Error('Server returned non-JSON response (Status ' + response.status + ')');
+      }
+
+      if (!response.ok || data.error) {
+        throw new Error(data.error || data.ResponseDescription || 'Failed to send STK Push');
+      }
+
+      showAlert('mpesa-status', 'STK Push sent! Check your phone (' + formattedPhone + ') and enter your M-Pesa PIN.', 'success');
+      document.getElementById('mpesa-confirm-btn').classList.remove('hidden');
+    } catch (err) {
+      showAlert('mpesa-status', 'M-Pesa Error: ' + err.message, 'error');
+    } finally {
+      btn.disabled = false;
+      btn.textContent = `Pay KES ${VIDEO_MATCH_AMOUNT} with M-Pesa`;
+    }
+  }
+
+  function confirmMpesaAndCall() {
+    isVipUnlocked = true;
+    const badge = document.getElementById('status-badge');
+    badge.textContent = 'VIP Active';
+    badge.classList.add('badge-vip');
+
+    const target = pendingCallTarget;
+    closeMpesaModal();
+    if (target) {
+      startOutgoingCall(target.id, target.name);
+    }
+  }
+
+  function subscribePrivateInbox() {
+    if (privateInboxChannel) return;
+    privateInboxChannel = supabaseClient.channel(`user-inbox-${currentUser.id}`);
+    privateInboxChannel
+      .on('broadcast', { event: 'incoming-call' }, ({ payload }) => {
+        if (activePartnerId) return;
+        incomingCallData = payload;
+        document.getElementById('caller-title').textContent = `${payload.callerName} wants to video match!`;
+        document.getElementById('incoming-modal').classList.remove('hidden');
+      })
+      .subscribe();
+  }
+
+  function getRoomName(id1, id2) {
+    return 'call-' + [id1, id2].sort().join('-');
+  }
+
+  async function initMedia() {
+    localStream = await navigator.mediaDevices.getUserMedia({
+      video: { width: { ideal: 640 }, height: { ideal: 480 }, frameRate: { max: 24 } },
+      audio: true
+    });
+    document.getElementById('local-video').srcObject = localStream;
+    isMuted = false;
+    isCamOff = false;
+    document.getElementById('mute-btn').textContent = 'Mute';
+    document.getElementById('cam-btn').textContent = 'Cam Off';
+  }
+
+  function toggleMute() {
+    if (!localStream) return;
+    isMuted = !isMuted;
+    localStream.getAudioTracks().forEach(t => (t.enabled = !isMuted));
+    document.getElementById('mute-btn').textContent = isMuted ? 'Unmute' : 'Mute';
+  }
+
+  function toggleCamera() {
+    if (!localStream) return;
+    isCamOff = !isCamOff;
+    localStream.getVideoTracks().forEach(t => (t.enabled = !isCamOff));
+    document.getElementById('cam-btn').textContent = isCamOff ? 'Cam On' : 'Cam Off';
+  }
+
+  function setupPeerConnection(roomChannel) {
+    peerConnection = new RTCPeerConnection(rtcConfig);
+    localStream.getTracks().forEach(track => peerConnection.addTrack(track, localStream));
+
+    peerConnection.ontrack = (event) => {
+      document.getElementById('remote-video').srcObject = event.streams[0];
+      document.getElementById('call-status-text').textContent = 'Connected Live';
+      startTimer();
+    };
+
+    peerConnection.onicecandidate = (event) => {
+      if (event.candidate) {
+        roomChannel.send({
+          type: 'broadcast',
+          event: 'ice-candidate',
+          payload: { senderId: currentUser.id, candidate: event.candidate }
+        });
+      }
+    };
+  }
+
+  async function startOutgoingCall(targetId, targetName) {
+    try {
+      activePartnerId = targetId;
+      document.getElementById('call-partner-name').textContent = targetName;
+      document.getElementById('call-status-text').textContent = `Ringing ${targetName}...`;
+      showScreen('video-screen');
+
+      await initMedia();
+
+      const roomName = getRoomName(currentUser.id, targetId);
+      activeCallChannel = supabaseClient.channel(roomName);
+      setupPeerConnection(activeCallChannel);
+
+      activeCallChannel
+        .on('broadcast', { event: 'call-accepted' }, async () => {
+          document.getElementById('call-status-text').textContent = 'Connecting video...';
+          const offer = await peerConnection.createOffer();
+          await peerConnection.setLocalDescription(offer);
+          activeCallChannel.send({
+            type: 'broadcast',
+            event: 'webrtc-offer',
+            payload: { senderId: currentUser.id, offer }
+          });
+        })
+        .on('broadcast', { event: 'webrtc-answer' }, async ({ payload }) => {
+          if (payload.senderId !== currentUser.id && peerConnection) {
+            await peerConnection.setRemoteDescription(new RTCSessionDescription(payload.answer));
+          }
+        })
+        .on('broadcast', { event: 'ice-candidate' }, async ({ payload }) => {
+          if (payload.senderId !== currentUser.id && peerConnection) {
+            await peerConnection.addIceCandidate(new RTCIceCandidate(payload.candidate));
+          }
+        })
+        .on('broadcast', { event: 'call-ended' }, () => {
+          endCall(false);
+          showAlert('match-alert', `${targetName} ended or declined the call.`, 'error');
+        })
+        .subscribe(async (status) => {
+          if (status === 'SUBSCRIBED') {
+            const targetInbox = supabaseClient.channel(`user-inbox-${targetId}`);
+            targetInbox.subscribe(async (s) => {
+              if (s === 'SUBSCRIBED') {
+                await targetInbox.send({
+                  type: 'broadcast',
+                  event: 'incoming-call',
+                  payload: {
+                    callerId: currentUser.id,
+                    callerName: (myProfile && (myProfile.name || myProfile.display_name)) || 'Guest Member'
+                  }
+                });
+                supabaseClient.removeChannel(targetInbox);
+              }
+            });
+          }
+        });
+    } catch (err) {
+      endCall(false);
+      showAlert('match-alert', 'Camera/Mic permission required: ' + err.message, 'error');
+    }
+  }
+
+  async function acceptIncomingCall() {
+    if (!incomingCallData) return;
+    const { callerId, callerName } = incomingCallData;
+    document.getElementById('incoming-modal').classList.add('hidden');
+    incomingCallData = null;
+
+    try {
+      activePartnerId = callerId;
+      document.getElementById('call-partner-name').textContent = callerName;
+      document.getElementById('call-status-text').textContent = 'Connecting video...';
+      showScreen('video-screen');
+
+      await initMedia();
+
+      const roomName = getRoomName(currentUser.id, callerId);
+      activeCallChannel = supabaseClient.channel(roomName);
+      setupPeerConnection(activeCallChannel);
+
+      activeCallChannel
+        .on('broadcast', { event: 'webrtc-offer' }, async ({ payload }) => {
+          if (payload.senderId !== currentUser.id) {
+            await peerConnection.setRemoteDescription(new RTCSessionDescription(payload.offer));
+            const answer = await peerConnection.createAnswer();
+            await peerConnection.setLocalDescription(answer);
+            activeCallChannel.send({
+              type: 'broadcast',
+              event: 'webrtc-answer',
+              payload: { senderId: currentUser.id, answer }
+            });
+          }
+        })
+        .on('broadcast', { event: 'ice-candidate' }, async ({ payload }) => {
+          if (payload.senderId !== currentUser.id && peerConnection) {
+            await peerConnection.addIceCandidate(new RTCIceCandidate(payload.candidate));
+          }
+        })
+        .on('broadcast', { event: 'call-ended' }, () => {
+          endCall(false);
+          showAlert('match-alert', 'Call ended.', 'error');
+        })
+        .subscribe((status) => {
+          if (status === 'SUBSCRIBED') {
+            activeCallChannel.send({
+              type: 'broadcast',
+              event: 'call-accepted',
+              payload: { receiverId: currentUser.id }
+            });
+          }
+        });
+    } catch (err) {
+      endCall(false);
+      showAlert('match-alert', 'Camera/Mic error: ' + err.message, 'error');
+    }
+  }
+
+  function declineIncomingCall() {
+    if (incomingCallData) {
+      const roomName = getRoomName(currentUser.id, incomingCallData.callerId);
+      const ch = supabaseClient.channel(roomName);
+      ch.subscribe((status) => {
+        if (status === 'SUBSCRIBED') {
+          ch.send({ type: 'broadcast', event: 'call-ended', payload: {} });
+          setTimeout(() => supabaseClient.removeChannel(ch), 500);
+        }
+      });
+    }
+    incomingCallData = null;
+    document.getElementById('incoming-modal').classList.add('hidden');
+  }
+
+  function endCall(notifyPartner) {
+    if (notifyPartner && activeCallChannel) {
+      activeCallChannel.send({ type: 'broadcast', event: 'call-ended', payload: {} });
+    }
+    clearInterval(timerInterval);
+    secondsElapsed = 0;
+    document.getElementById('call-timer').textContent = '00:00';
+    if (peerConnection) { peerConnection.close(); peerConnection = null; }
+    if (localStream) { localStream.getTracks().forEach(t => t.stop()); localStream = null; }
+    if (activeCallChannel) { supabaseClient.removeChannel(activeCallChannel); activeCallChannel = null; }
+    document.getElementById('remote-video').srcObject = null;
+    document.getElementById('local-video').srcObject = null;
+    activePartnerId = null;
+    showScreen('matching-screen');
+  }
+
+  function startTimer() {
+    clearInterval(timerInterval);
+    secondsElapsed = 0;
+    timerInterval = setInterval(() => {
+      secondsElapsed++;
+      const mins = String(Math.floor(secondsElapsed / 60)).padStart(2, '0');
+      const secs = String(secondsElapsed % 60).padStart(2, '0');
+      document.getElementById('call-timer').textContent = `${mins}:${secs}`;
+    }, 1000);
+  }
+
+  async function handleLogout() {
+    endCall(false);
+    if (privateInboxChannel) {
+      supabaseClient.removeChannel(privateInboxChannel);
+      privateInboxChannel = null;
+    }
+    await supabaseClient.auth.signOut();
+    currentUser = null;
+    myProfile = null;
+    isVipUnlocked = false;
+    showScreen('auth-screen');
+  }
+
+  function escapeHtml(str) {
+    return String(str).replace(/[&<>"']/g, m => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[m]));
+  }
+  function escapeAttr(str) {
+    return String(str).replace(/'/g, "\'");
+  }
+
+  (async () => {
+    const { data: { session } } = await supabaseClient.auth.getSession();
+    if (session?.user) {
+      currentUser = session.user;
+      await onUserAuthenticated();
+    }
+  })();
+</script>
+</body>
+</html>
