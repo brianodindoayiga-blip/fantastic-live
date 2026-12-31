@@ -1,124 +1,166 @@
-const https = require('https');
-
-function makeRequest(options, postData = null) {
-  return new Promise((resolve, reject) => {
-    const req = https.request(options, (res) => {
-      let body = '';
-      res.on('data', (chunk) => (body += chunk));
-      res.on('end', () => {
-        try {
-          resolve({ statusCode: res.statusCode, data: JSON.parse(body) });
-        } catch (e) {
-          resolve({ statusCode: res.statusCode, data: body });
-        }
-      });
-    });
-    req.on('error', reject);
-    if (postData) req.write(postData);
-    req.end();
-  });
-}
-
-function getTimestamp() {
+const getTimestamp = () => {
   const now = new Date();
-  const nairobi = new Date(now.getTime() + 3 * 60 * 60 * 1000);
-  return nairobi.toISOString().replace(/[-T:.Z]/g, '').slice(0, 14);
-}
+  const nairobiTime = new Date(now.getTime() + 3 * 60 * 60 * 1000);
+  const year = nairobiTime.getUTCFullYear();
+  const month = String(nairobiTime.getUTCMonth() + 1).padStart(2, "0");
+  const day = String(nairobiTime.getUTCDate()).padStart(2, "0");
+  const hours = String(nairobiTime.getUTCHours()).padStart(2, "0");
+  const minutes = String(nairobiTime.getUTCMinutes()).padStart(2, "0");
+  const seconds = String(nairobiTime.getUTCSeconds()).padStart(2, "0");
+  return `${year}${month}${day}${hours}${minutes}${seconds}`;
+};
+
+const formatPhoneNumber = (rawPhone) => {
+  const digits = String(rawPhone || "").replace(/\D/g, "");
+  if (digits.startsWith("254") && digits.length === 12) return digits;
+  if (digits.startsWith("0") && digits.length === 10) return `254${digits.slice(1)}`;
+  if ((digits.startsWith("7") || digits.startsWith("1")) && digits.length === 9) {
+    return `254${digits}`;
+  }
+  return null;
+};
 
 exports.handler = async (event) => {
   const headers = {
-    'Access-Control-Allow-Origin': '*',
-    'Access-Control-Allow-Headers': 'Content-Type',
-    'Access-Control-Allow-Methods': 'POST, OPTIONS',
-    'Content-Type': 'application/json'
+    "Access-Control-Allow-Origin": "*",
+    "Access-Control-Allow-Headers": "Content-Type",
+    "Access-Control-Allow-Methods": "POST, OPTIONS",
+    "Content-Type": "application/json",
   };
 
-  if (event.httpMethod === 'OPTIONS') {
-    return { statusCode: 200, headers, body: '' };
+  if (event.httpMethod === "OPTIONS") {
+    return { statusCode: 200, headers, body: "" };
+  }
+
+  if (event.httpMethod !== "POST") {
+    return {
+      statusCode: 405,
+      headers,
+      body: JSON.stringify({ error: "Method Not Allowed" }),
+    };
   }
 
   try {
-    const { phone, amount, accountReference } = JSON.parse(event.body || '{}');
-    if (!phone || !amount) {
-      return { statusCode: 400, headers, body: JSON.stringify({ error: 'Phone and amount are required.' }) };
-    }
+    const body = JSON.parse(event.body || "{}");
+    const phone = formatPhoneNumber(body.phone || body.phoneNumber);
+    const amount = Math.max(1, Math.round(Number(body.amount || 99)));
+    const accountReference = String(body.accountReference || "Fantastic").slice(0, 12);
 
-    const env = (process.env.MPESA_ENV || 'production').trim().toLowerCase();
-    const host = env === 'production' ? 'api.safaricom.co.ke' : 'sandbox.safaricom.co.ke';
-
-    const consumerKey = (process.env.MPESA_CONSUMER_KEY || '').trim();
-    const consumerSecret = (process.env.MPESA_CONSUMER_SECRET || '').trim();
-    const passkey = (process.env.MPESA_PASSKEY || '').trim();
-    const shortcode = (process.env.MPESA_SHORTCODE || '7037939').trim();
-    const tillNumber = (process.env.MPESA_TILL_NUMBER || '7551537').trim();
-    const callbackUrl = (process.env.MPESA_CALLBACK_URL || 'https://fantastic.co.ke/.netlify/functions/mpesa-callback').trim();
-
-    if (!consumerKey || !consumerSecret || !passkey) {
+    if (!phone) {
       return {
-        statusCode: 500,
+        statusCode: 400,
         headers,
-        body: JSON.stringify({ error: 'Missing M-Pesa Daraja credentials in Netlify environment variables.' })
+        body: JSON.stringify({
+          error: "Invalid phone number. Use 07XXXXXXXX or 2547XXXXXXXX.",
+        }),
       };
     }
 
-    const auth = Buffer.from(`${consumerKey}:${consumerSecret}`).toString('base64');
-    const tokenRes = await makeRequest({
-      hostname: host,
-      path: '/oauth/v1/generate?grant_type=client_credentials',
-      method: 'GET',
-      headers: { Authorization: `Basic ${auth}` }
-    });
+    const consumerKey = "smBN0i2BwC4HPzkJBzl3Tpe2YYhU4EYKr1eQCmZwfS5QGveA";
+    const consumerSecret = "cmF88DAHIaAOJkfdKlVWGG2oKNXu5FSV7tc18KeJHtnMRGDkELG44DajHtJFfshR";
+    const passkey = "d9baf3683c103ec1452ab79525cd7e7788ac19c385e394cf47b39d59debd01e5";
+    const businessShortCode = "7037939";
+    const tillNumber = "7551537";
+    const callbackUrl = "https://fantastic.co.ke/.netlify/functions/mpesa-callback";
+    const baseUrl = "https://api.safaricom.co.ke";
 
-    const accessToken = tokenRes.data && tokenRes.data.access_token;
-    if (!accessToken) {
+    const authString = Buffer.from(`${consumerKey}:${consumerSecret}`).toString("base64");
+    const tokenRes = await fetch(
+      `${baseUrl}/oauth/v1/generate?grant_type=client_credentials`,
+      {
+        method: "GET",
+        headers: {
+          Authorization: `Basic ${authString}`,
+        },
+      }
+    );
+
+    const tokenText = await tokenRes.text();
+    let tokenData = {};
+    try {
+      tokenData = JSON.parse(tokenText);
+    } catch (_) {
+      tokenData = { raw: tokenText };
+    }
+
+    if (!tokenRes.ok || !tokenData.access_token) {
       return {
-        statusCode: 401,
+        statusCode: 502,
         headers,
-        body: JSON.stringify({ error: 'Invalid Access Token from Safaricom Daraja', details: tokenRes.data })
+        body: JSON.stringify({
+          error:
+            tokenData.errorMessage ||
+            tokenData.error_description ||
+            "Safaricom Auth Failed (" + tokenRes.status + ")",
+        }),
       };
     }
 
     const timestamp = getTimestamp();
-    const password = Buffer.from(`${shortcode}${passkey}${timestamp}`).toString('base64');
+    const password = Buffer.from(
+      `${businessShortCode}${passkey}${timestamp}`
+    ).toString("base64");
 
-    const stkPayload = JSON.stringify({
-      BusinessShortCode: shortcode,
+    const stkPayload = {
+      BusinessShortCode: businessShortCode,
       Password: password,
       Timestamp: timestamp,
-      TransactionType: 'CustomerBuyGoodsOnline',
-      Amount: Math.round(Number(amount)),
+      TransactionType: "CustomerBuyGoodsOnline",
+      Amount: amount,
       PartyA: phone,
       PartyB: tillNumber,
       PhoneNumber: phone,
       CallBackURL: callbackUrl,
-      AccountReference: accountReference || 'FantasticMatch',
-      TransactionDesc: 'Fantastic Video Match'
+      AccountReference: accountReference,
+      TransactionDesc: "Unlock Video Match",
+    };
+
+    const stkRes = await fetch(`${baseUrl}/mpesa/stkpush/v1/processrequest`, {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${tokenData.access_token}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify(stkPayload),
     });
 
-    const stkRes = await makeRequest(
-      {
-        hostname: host,
-        path: '/mpesa/stkpush/v1/processrequest',
-        method: 'POST',
-        headers: {
-          Authorization: `Bearer ${accessToken}`,
-          'Content-Type': 'application/json',
-          'Content-Length': Buffer.byteLength(stkPayload)
-        }
-      },
-      stkPayload
-    );
+    const stkText = await stkRes.text();
+    let stkData = {};
+    try {
+      stkData = JSON.parse(stkText);
+    } catch (_) {
+      stkData = { raw: stkText };
+    }
+
+    if (!stkRes.ok || stkData.ResponseCode !== "0") {
+      return {
+        statusCode: 400,
+        headers,
+        body: JSON.stringify({
+          error:
+            stkData.errorMessage ||
+            stkData.ResponseDescription ||
+            "Safaricom Rejected STK (" + stkRes.status + ")",
+        }),
+      };
+    }
 
     return {
-      statusCode: stkRes.statusCode || 200,
+      statusCode: 200,
       headers,
-      body: JSON.stringify(stkRes.data)
+      body: JSON.stringify({
+        success: true,
+        message: stkData.CustomerMessage || "STK Push sent! Enter your M-Pesa PIN.",
+        checkoutRequestID: stkData.CheckoutRequestID,
+      }),
     };
   } catch (err) {
     return {
       statusCode: 500,
       headers,
-      body: JSON.stringify({ error: err.message })
+      body: JSON.stringify({
+        error: err.message || "Server error sending STK Push",
+      }),
     };
   }
 };
