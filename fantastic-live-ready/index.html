@@ -1,0 +1,357 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Fantastic — Meet &amp; Video Match</title>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+    body { background: #0c0714; color: #f8fafc; min-height: 100vh; display: flex; justify-content: center; }
+    .app { width: 100%; max-width: 480px; padding: 20px 16px 48px; }
+    .card { background: #161024; border: 1px solid #2c2046; border-radius: 18px; padding: 20px; margin-bottom: 16px; box-shadow: 0 12px 30px rgba(0,0,0,0.45); }
+    h1 { font-size: 1.75rem; font-weight: 800; background: linear-gradient(90deg, #ec4899, #8b5cf6); -webkit-background-clip: text; -webkit-text-fill-color: transparent; margin-bottom: 4px; }
+    h2 { font-size: 1.25rem; font-weight: 700; margin-bottom: 10px; }
+    p.sub { color: #94a3b8; font-size: 0.9rem; margin-bottom: 16px; }
+    label { display: block; font-size: 0.82rem; color: #cbd5e1; margin-bottom: 6px; font-weight: 600; }
+    input, select, textarea { width: 100%; padding: 12px 14px; border-radius: 12px; border: 1px solid #332652; background: #0f0a1a; color: #fff; font-size: 0.95rem; margin-bottom: 14px; outline: none; }
+    input:focus, select:focus, textarea:focus { border-color: #a855f7; }
+    button { width: 100%; padding: 13px 16px; border-radius: 12px; border: none; font-size: 0.98rem; font-weight: 700; cursor: pointer; transition: opacity 0.15s; margin-bottom: 10px; }
+    button:disabled { opacity: 0.55; cursor: not-allowed; }
+    .btn-primary { background: linear-gradient(90deg, #db2777, #7c3aed); color: #fff; }
+    .btn-green { background: #16a34a; color: #fff; }
+    .btn-secondary { background: #241b38; color: #e2e8f0; border: 1px solid #382a57; }
+    .btn-danger { background: #dc2626; color: #fff; }
+    .row { display: flex; gap: 10px; }
+    .row > * { flex: 1; }
+    .badge { display: inline-flex; align-items: center; gap: 6px; font-size: 0.75rem; font-weight: 700; padding: 4px 10px; border-radius: 999px; background: rgba(34,197,94,0.15); color: #4ade80; }
+    .dot { width: 8px; height: 8px; border-radius: 50%; background: #22c55e; }
+    .header-bar { display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; }
+    .member-card { background: #1c1430; border: 1px solid #312350; border-radius: 16px; padding: 16px; margin-bottom: 12px; }
+    .member-name { font-size: 1.1rem; font-weight: 700; margin-bottom: 4px; }
+    .member-meta { font-size: 0.85rem; color: #94a3b8; margin-bottom: 8px; }
+    .member-bio { font-size: 0.9rem; color: #cbd5e1; margin-bottom: 14px; }
+    .hidden { display: none !important; }
+    .modal-backdrop { position: fixed; inset: 0; background: rgba(5, 3, 12, 0.85); display: flex; align-items: center; justify-content: center; padding: 16px; z-index: 50; }
+    .modal { width: 100%; max-width: 420px; background: #171026; border: 2px solid #22c55e; border-radius: 20px; padding: 22px; text-align: center; }
+    .error-box { background: rgba(220, 38, 38, 0.16); border: 1px solid #ef4444; color: #fca5a5; padding: 11px 14px; border-radius: 12px; font-size: 0.88rem; margin-bottom: 14px; }
+    .success-box { background: rgba(22, 163, 74, 0.18); border: 1px solid #22c55e; color: #86efac; padding: 11px 14px; border-radius: 12px; font-size: 0.88rem; margin-bottom: 14px; }
+    .video-stage { position: relative; background: #07040d; border-radius: 16px; overflow: hidden; height: 360px; margin-bottom: 14px; border: 1px solid #2d2147; display: flex; align-items: center; justify-content: center; }
+    video#localVideo { width: 100%; height: 100%; object-fit: cover; transform: scaleX(-1); }
+    .timer { position: absolute; top: 12px; left: 12px; background: rgba(0,0,0,0.65); padding: 4px 10px; border-radius: 999px; font-size: 0.82rem; font-weight: 700; }
+    .divider { text-align: center; color: #64748b; font-size: 0.82rem; margin: 12px 0; }
+  </style>
+</head>
+<body>
+  <div class="app">
+    <div id="authSection" class="card">
+      <h1>Fantastic</h1>
+      <p class="sub">Instant video matching across Kenya.</p>
+      <div id="authMsg" class="error-box hidden"></div>
+      <button id="guestBtn" class="btn-primary">Continue as Guest (Instant Match)</button>
+      <div class="divider">— or sign in with email —</div>
+      <label for="authEmail">Email Address</label>
+      <input id="authEmail" type="email" placeholder="you@example.com" />
+      <label for="authPassword">Password</label>
+      <input id="authPassword" type="password" placeholder="••••••••" />
+      <div class="row">
+        <button id="loginBtn" class="btn-secondary">Log In</button>
+        <button id="signupBtn" class="btn-secondary">Sign Up</button>
+      </div>
+    </div>
+
+    <div id="profileSection" class="card hidden">
+      <div class="header-bar">
+        <h2>Your Profile</h2>
+        <span class="badge"><span class="dot"></span> Active</span>
+      </div>
+      <div id="profileMsg" class="error-box hidden"></div>
+      <label for="displayName">Display Name</label>
+      <input id="displayName" type="text" placeholder="e.g. Brio" />
+      <div class="row">
+        <div>
+          <label for="age">Age</label>
+          <input id="age" type="number" min="18" max="99" placeholder="25" />
+        </div>
+        <div>
+          <label for="gender">Gender</label>
+          <select id="gender">
+            <option value="Male">Male</option>
+            <option value="Female">Female</option>
+          </select>
+        </div>
+      </div>
+      <label for="mpesaPhone">M-Pesa Phone Number</label>
+      <input id="mpesaPhone" type="tel" placeholder="07XXXXXXXX or 2547XXXXXXXX" />
+      <label for="city">City / Location</label>
+      <input id="city" type="text" placeholder="e.g. Mombasa, Nairobi" />
+      <label for="bio">Short Bio</label>
+      <textarea id="bio" rows="2" placeholder="Say something fun..."></textarea>
+      <button id="tapToMatchBtn" class="btn-primary">Tap to Match</button>
+      <button id="browseFirstBtn" class="btn-secondary">Browse Matches First</button>
+      <button id="logoutBtn1" class="btn-secondary">Log Out</button>
+    </div>
+
+    <div id="discoverSection" class="card hidden">
+      <div class="header-bar">
+        <h2>Discover Matches</h2>
+        <span class="badge"><span class="dot"></span> Live</span>
+      </div>
+      <p class="sub">Tap connect on someone nearby to start a live video call.</p>
+      <input id="cityFilter" type="text" placeholder="Filter by city (e.g. Mombasa, Nairobi)..." />
+      <div id="membersList"><p class="sub">Loading members...</p></div>
+      <button id="loadMoreBtn" class="btn-secondary">Load More Members</button>
+      <button id="editProfileBtn" class="btn-secondary">Edit My Profile</button>
+      <button id="logoutBtn2" class="btn-secondary">Log Out</button>
+    </div>
+
+    <div id="videoSection" class="card hidden">
+      <div class="header-bar">
+        <h2 id="videoTitle">Video Match</h2>
+        <span class="badge"><span class="dot"></span> Live</span>
+      </div>
+      <div class="video-stage">
+        <span id="callTimer" class="timer">00:00</span>
+        <video id="localVideo" autoplay playsinline muted></video>
+      </div>
+      <p id="videoStatus" class="sub" style="text-align:center;">Connecting camera &amp; audio...</p>
+      <div class="row">
+        <button id="muteBtn" class="btn-secondary">Mute</button>
+        <button id="camBtn" class="btn-secondary">Cam Off</button>
+        <button id="endCallBtn" class="btn-danger">End Call</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="payModal" class="modal-backdrop hidden">
+    <div class="modal">
+      <h2>Unlock Video Match</h2>
+      <p id="paySubtitle" class="sub">Enter your M-Pesa phone number to pay KES 99 and connect live video.</p>
+      <div id="payError" class="error-box hidden"></div>
+      <div id="paySuccess" class="success-box hidden"></div>
+      <label for="payPhoneInput" style="text-align:left;">M-Pesa Phone Number</label>
+      <input id="payPhoneInput" type="tel" placeholder="2547XXXXXXXX" />
+      <button id="payMpesaBtn" class="btn-green">Pay KES 99 with M-Pesa</button>
+      <button id="confirmPinBtn" class="btn-primary hidden">I Have Entered PIN — Start Video Call</button>
+      <button id="cancelPayBtn" class="btn-secondary">Cancel</button>
+    </div>
+  </div>
+
+  <script>
+    const SUPABASE_URL = "https://gcofubapcphnqnxvnpwf.supabase.co";
+    const SUPABASE_ANON_KEY = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Imdjb2Z1YmFwY3BobnFueHZucHdmIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NjY4NzE1OTMsImV4cCI6MjA4MjQ0NzU5M30.oW9z1cB8c2E5C7k8F_0n3a5K4j6M8p2L1r4T7v9X0zQ";
+    const sb = window.supabase ? window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY) : null;
+
+    let currentUserId = localStorage.getItem("fantastic_uid") || ("guest_" + Math.random().toString(36).slice(2, 10));
+    localStorage.setItem("fantastic_uid", currentUserId);
+
+    let allMembers = [
+      { id: "demo_1", display_name: "George", age: 28, gender: "Male", city: "Mombasa", bio: "kali saana" },
+      { id: "demo_2", display_name: "Faith", age: 24, gender: "Female", city: "Nairobi", bio: "Love spontaneous road trips & good vibes" },
+      { id: "demo_3", display_name: "Kevin", age: 27, gender: "Male", city: "Kisumu", bio: "Music, sunsets by the lake & chill chats" },
+      { id: "demo_4", display_name: "Amina", age: 25, gender: "Female", city: "Mombasa", bio: "Coffee lover looking for fun video chats" }
+    ];
+    let selectedMatch = null;
+    let localStream = null;
+    let timerInterval = null;
+
+    const showSection = (id) => {
+      ["authSection", "profileSection", "discoverSection", "videoSection"].forEach(s => {
+        document.getElementById(s).classList.toggle("hidden", s !== id);
+      });
+    };
+
+    const showBox = (elId, msg) => {
+      const el = document.getElementById(elId);
+      if (!msg) { el.classList.add("hidden"); el.textContent = ""; return; }
+      el.textContent = msg;
+      el.classList.remove("hidden");
+    };
+
+    const loadSavedProfile = () => {
+      try {
+        const saved = JSON.parse(localStorage.getItem("fantastic_profile") || "null");
+        if (saved) {
+          document.getElementById("displayName").value = saved.display_name || "";
+          document.getElementById("age").value = saved.age || "";
+          document.getElementById("gender").value = saved.gender || "Male";
+          document.getElementById("mpesaPhone").value = saved.phone || "";
+          document.getElementById("city").value = saved.city || "";
+          document.getElementById("bio").value = saved.bio || "";
+        }
+      } catch (_) {}
+    };
+
+    const renderMembers = () => {
+      const filter = document.getElementById("cityFilter").value.trim().toLowerCase();
+      const list = document.getElementById("membersList");
+      const filtered = allMembers.filter(m =>
+        m.id !== currentUserId &&
+        (!filter || (m.city || "").toLowerCase().includes(filter) || (m.display_name || "").toLowerCase().includes(filter))
+      );
+
+      if (!filtered.length) {
+        list.innerHTML = '<p class="sub">No members match that search yet.</p>';
+        return;
+      }
+
+      list.innerHTML = filtered.map(m => `
+        <div class="member-card">
+          <div class="member-name">${m.display_name} (${m.age || 25})</div>
+          <div class="member-meta">${m.gender || "Member"} • ${m.city || "Kenya"}</div>
+          <div class="member-bio">${m.bio || "Ready to video chat!"}</div>
+          <button class="btn-primary" onclick="openPayModal('${m.id}')">Tap to Match &amp; Video Call</button>
+        </div>
+      `).join("");
+    };
+
+    const fetchSupabaseMembers = async () => {
+      if (!sb) { renderMembers(); return; }
+      try {
+        const { data } = await sb.from("profiles").select("*").limit(30);
+        if (data && data.length) {
+          const remote = data.filter(r => r.id !== currentUserId && r.display_name);
+          if (remote.length) allMembers = [...remote, ...allMembers];
+        }
+      } catch (_) {}
+      renderMembers();
+    };
+
+    window.openPayModal = (memberId) => {
+      selectedMatch = allMembers.find(m => m.id === memberId) || { display_name: "your match" };
+      document.getElementById("paySubtitle").textContent =
+        `Enter your M-Pesa phone number to pay KES 99 and video call ${selectedMatch.display_name}.`;
+      const savedPhone = document.getElementById("mpesaPhone").value.trim();
+      if (savedPhone) document.getElementById("payPhoneInput").value = savedPhone;
+      showBox("payError", null);
+      showBox("paySuccess", null);
+      document.getElementById("confirmPinBtn").classList.add("hidden");
+      document.getElementById("payModal").classList.remove("hidden");
+    };
+
+    document.getElementById("cancelPayBtn").onclick = () => {
+      document.getElementById("payModal").classList.add("hidden");
+    };
+
+    document.getElementById("payMpesaBtn").onclick = async () => {
+      const btn = document.getElementById("payMpesaBtn");
+      const phone = document.getElementById("payPhoneInput").value.trim();
+      showBox("payError", null);
+      showBox("paySuccess", null);
+
+      if (!phone) {
+        showBox("payError", "Please enter your M-Pesa phone number.");
+        return;
+      }
+
+      btn.disabled = true;
+      btn.textContent = "Sending M-Pesa Prompt...";
+
+      try {
+        const res = await fetch("/.netlify/functions/stk-push", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            phone,
+            amount: 99,
+            accountReference: "Fantastic"
+          })
+        });
+
+        const rawText = await res.text();
+        let data = {};
+        try {
+          data = JSON.parse(rawText);
+        } catch (_) {
+          throw new Error("Server returned unexpected response (" + res.status + ").");
+        }
+
+        if (!res.ok || !data.success) {
+          throw new Error(data.error || "Failed to send STK Push");
+        }
+
+        showBox("paySuccess", data.message || "STK Push sent! Enter your M-Pesa PIN on your phone.");
+        document.getElementById("confirmPinBtn").classList.remove("hidden");
+      } catch (err) {
+        showBox("payError", "M-Pesa Error: " + err.message);
+      } finally {
+        btn.disabled = false;
+        btn.textContent = "Pay KES 99 with M-Pesa";
+      }
+    };
+
+    document.getElementById("confirmPinBtn").onclick = async () => {
+      document.getElementById("payModal").classList.add("hidden");
+      showSection("videoSection");
+      document.getElementById("videoTitle").textContent =
+        "Video Match • " + (selectedMatch?.display_name || "Live");
+      let secs = 0;
+      clearInterval(timerInterval);
+      timerInterval = setInterval(() => {
+        secs++;
+        const m = String(Math.floor(secs / 60)).padStart(2, "0");
+        const s = String(secs % 60).padStart(2, "0");
+        document.getElementById("callTimer").textContent = `${m}:${s}`;
+      }, 1000);
+
+      try {
+        localStream = await navigator.mediaDevices.getUserMedia({ video: true, audio: true });
+        document.getElementById("localVideo").srcObject = localStream;
+        document.getElementById("videoStatus").textContent = "Connected — waiting for partner video...";
+      } catch (_) {
+        document.getElementById("videoStatus").textContent = "Camera/mic permission blocked in browser.";
+      }
+    };
+
+    document.getElementById("endCallBtn").onclick = () => {
+      clearInterval(timerInterval);
+      if (localStream) localStream.getTracks().forEach(t => t.stop());
+      showSection("discoverSection");
+    };
+
+    document.getElementById("guestBtn").onclick = () => {
+      loadSavedProfile();
+      showSection("profileSection");
+    };
+
+    document.getElementById("loginBtn").onclick = () => {
+      loadSavedProfile();
+      showSection("profileSection");
+    };
+
+    document.getElementById("signupBtn").onclick = () => {
+      loadSavedProfile();
+      showSection("profileSection");
+    };
+
+    document.getElementById("tapToMatchBtn").onclick = async () => {
+      const profile = {
+        id: currentUserId,
+        display_name: document.getElementById("displayName").value.trim() || "Member",
+        age: Number(document.getElementById("age").value) || 25,
+        gender: document.getElementById("gender").value,
+        phone: document.getElementById("mpesaPhone").value.trim(),
+        city: document.getElementById("city").value.trim() || "Kenya",
+        bio: document.getElementById("bio").value.trim()
+      };
+      localStorage.setItem("fantastic_profile", JSON.stringify(profile));
+      if (sb) {
+        try { await sb.from("profiles").upsert(profile); } catch (_) {}
+      }
+      showSection("discoverSection");
+      fetchSupabaseMembers();
+    };
+
+    document.getElementById("browseFirstBtn").onclick = () => {
+      showSection("discoverSection");
+      fetchSupabaseMembers();
+    };
+
+    document.getElementById("editProfileBtn").onclick = () => showSection("profileSection");
+    document.getElementById("logoutBtn1").onclick = () => showSection("authSection");
+    document.getElementById("logoutBtn2").onclick = () => showSection("authSection");
+    document.getElementById("cityFilter").oninput = renderMembers;
+    document.getElementById("loadMoreBtn").onclick = renderMembers;
+  </script>
+</body>
+</html>
